@@ -6,6 +6,7 @@ import os
 from collections import defaultdict
 
 from .core import FAMILIES
+from .models import GEMINI_API_ERROR
 
 LEVEL = {1: "Easy", 2: "Medium", 3: "Hard"}
 MODEL_NOTE = {
@@ -36,11 +37,12 @@ td.t{font-weight:600}table.ev td{border-bottom:1px solid var(--line);vertical-al
 """
 
 
-def cell(acc, n, good):
+def cell(acc, n, good, show_count=False):
     light = 96 - 66 * acc
     ink = "#16181d" if light > 58 else "#fff"
+    label = f"{good}/{n}" if show_count else f"{100 * acc:.0f}%"
     return (f'<td class="c" style="background:hsl(214 70% {light:.0f}%);color:{ink}" '
-            f'title="{good} of {n} correct">{100 * acc:.0f}%</td>')
+            f'title="{good} of {n} correct">{label}</td>')
 
 
 def img_tag(out, tid):
@@ -81,12 +83,15 @@ def write_report(out):
     # ---- accuracy maps
     h.append("<h2>Where each solver succeeds and struggles</h2>"
              "<p>Share of tasks answered correctly, by task family and difficulty. "
-             "Hover a cell for the counts.</p>"
+             "Gemini cells show exact counts. Hover any cell to see how many answers were correct.</p>"
              '<div class="scale">0% <i></i> 100%</div>')
     for m in models:
         agg = defaultdict(lambda: [0, 0])
+        gemini = m.startswith("gemini:")
+        api_failures = 0
         for r in res:
             if r["model"] == m:
+                api_failures += gemini and r["reply"] == GEMINI_API_ERROR
                 t = by_id[r["id"]]
                 for k in ((t["family"], t["difficulty"]), (t["family"], 0), ("all", t["difficulty"]), ("all", 0)):
                     agg[k][0] += r["correct"]
@@ -97,15 +102,19 @@ def write_report(out):
             "(grid cells are separated by 2-pixel gaps, so the grid collapses first)."
             if m.startswith("lowvision") else "Real vision model, queried through its API.")
         g, n = agg[("all", 0)]
-        h.append(f"<h3>{html.escape(m)} — {100 * g / n:.1f}% overall</h3><p class=sub>{note}</p>"
+        overall = f"{g}/{n} correct" if gemini else f"{100 * g / n:.1f}%"
+        if gemini:
+            note = f"Real vision model, queried through Vertex AI. Failed API calls: {api_failures}."
+        h.append(f"<h3>{html.escape(m)} — {overall} overall</h3><p class=sub>{note}</p>"
                  "<table><tr><th>Task family</th><th>Easy</th><th>Medium</th><th>Hard</th><th>All</th></tr>")
         for fam in list(FAMILIES) + ["all"]:
             name = "All families" if fam == "all" else FAMILIES[fam][2]
             h.append(f'<tr><td class="t">{name}</td>' +
-                     "".join(cell(agg[(fam, d)][0] / max(1, agg[(fam, d)][1]), agg[(fam, d)][1], agg[(fam, d)][0])
+                     "".join(cell(agg[(fam, d)][0] / max(1, agg[(fam, d)][1]), agg[(fam, d)][1],
+                                  agg[(fam, d)][0], show_count=gemini)
                              for d in (1, 2, 3, 0)) + "</tr>")
         h.append("</table>")
-    if not any(m.startswith("anthropic:") for m in models):
+    if not any(m.startswith(("anthropic:", "gemini:")) for m in models):
         h.append('<p class="sub">No real vision model was run for this report (no API credentials on the build '
                  "machine). Run <code>python -m vtf evaluate --models anthropic:claude-opus-5-5</code> then "
                  "<code>python -m vtf report</code> to add one.</p>")

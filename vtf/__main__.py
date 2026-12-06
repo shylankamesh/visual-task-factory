@@ -157,6 +157,9 @@ def cmd_evaluate(a):
             ok += good
             rows.append({"model": name, "id": t["id"], "reply": reply, "correct": bool(good)})
         print(f"{name:28s} {ok}/{len(tasks)} = {100.0 * ok / len(tasks):.1f}%")
+        if isinstance(model, M.GeminiModel):
+            print(f"  API failures: {model.failed_calls}; usage: {model.input_tokens} input tokens, "
+                  f"{model.output_tokens} output tokens including reasoning")
     with open(os.path.join(a.out, "results.jsonl"), "w", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r, sort_keys=True) + "\n")

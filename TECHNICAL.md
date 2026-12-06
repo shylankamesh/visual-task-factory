@@ -82,9 +82,41 @@ Reference solvers calibrate the benchmark itself:
 - **Two hashes per image.** The PNG hash proves byte-level repeatability on one machine; the raw pixel hash is independent of the PNG encoder.
 - **Self-contained report.** One HTML file with embedded images, no server.
 
+## Findings
+
+On 6 December 2026, `gemini-3.8-flash` answered **241 of 252** tasks correctly
+(95.6%, truncated to one decimal place) through the Vertex AI global endpoint.
+The run used the Google Gen AI SDK 2.34.0, low thinking, and a 600-token output
+limit including reasoning. **Zero** API calls failed after retries.
+
+| Task family | Easy | Medium | Hard | Overall |
+|---|---:|---:|---:|---:|
+| Bar chart | 12/12 | 12/12 | 12/12 | 36/36 |
+| Counting shapes | 12/12 | 12/12 | 12/12 | 36/36 |
+| Spatial relations | 12/12 | 12/12 | 11/12 | 35/36 |
+| Pie chart | 12/12 | 12/12 | 12/12 | 36/36 |
+| Line chart | 12/12 | 12/12 | 12/12 | 36/36 |
+| Grid lookup | 12/12 | 12/12 | 11/12 | 35/36 |
+| Analog clock | 12/12 | 10/12 | 5/12 | 27/36 |
+| **All families** | **84/84** | **82/84** | **75/84** | **241/252** |
+
+Clock reading accounted for 9 of 11 errors. The other two were a nearest-object
+question (1 of 16 wrong) and a grid colour count (1 of 19 wrong). Gemini scored
+near 100% overall and solved every hard task in four families. Those hard
+levels need more demanding tasks. Hard clocks still distinguished performance
+at 5 of 12 correct.
+
+| Task ID | Question | Verified answer | Gemini reply |
+|---|---|---|---|
+| `spatial-d3-006` | Which object is closest to the red triangle, measured centre to centre? Answer with its colour and shape, for example 'green triangle'. | blue square | pink circle |
+| `color_grid-d3-000` | How many cells in the grid are blue? Answer with a number only. | 13 | 11 |
+| `clock-d2-004` | What time does this clock show? The short red hand is the hour hand and the long blue hand is the minute hand. Answer in the form H:MM only. | 10:57 | 11:57 |
+| `clock-d3-005` | What time does this clock show? The short red hand is the hour hand and the long blue hand is the minute hand. Answer in the form H:MM only. | 12:08 | 12:09 |
+| `clock-d3-008` | What time does this clock show? The short red hand is the hour hand and the long blue hand is the minute hand. Answer in the form H:MM only. | 3:11 | 2:12 |
+
 ## Limits (stated plainly)
 
-- No real vision model was run for the shipped report, because the build machine had no API credentials. The Anthropic adapter is untested.
+- The shipped report includes one Gemini model and one run on the seed-7 dataset. The Anthropic adapter has yet to be exercised.
 - Byte-identical PNGs are guaranteed for the same Pillow version (recorded in `manifest.json`); a different Pillow version may render text differently.
 - In this run the quarantine caught nothing: 0 disagreements in 1,092 attempts. The mechanism is exercised by fault injection, which corrupts the key rather than the image.
 - The simulated low-resolution solver is a coarse probe. It mainly shows that the grid family depends on 2-pixel cell gaps.

@@ -7,12 +7,14 @@ Built-in reference solvers need no API key:
   lowvisionK  SIMULATED degraded perception: the pixel reader run on an image
               down-sampled K times. Not an AI model; it shows that the
               difficulty dials actually make tasks harder to see.
-Real model:
+Real models:
   anthropic:<model-id>   e.g. anthropic:claude-opus-5-5  (needs the `anthropic` package and credentials)
+  gemini:<model-id>      Google Cloud Vertex AI (needs `requirements-gemini.txt` and ADC)
 
 To test another model, add a class with `answer(task, image_path) -> str` and register it in build().
 """
 import base64
+import os
 import random
 import re
 from collections import Counter
@@ -92,6 +94,59 @@ class AnthropicModel:
         return " ".join(b.text for b in msg.content if b.type == "text").strip()
 
 
+GEMINI_API_ERROR = "[api error]"
+
+
+class GeminiModel:
+    def __init__(self, model):
+        import httpx
+        from google import genai
+        from google.auth import exceptions as auth_errors
+        from google.genai import errors, types
+
+        self.model = model
+        self.types = types
+        self.api_errors = (errors.APIError, httpx.TransportError, auth_errors.GoogleAuthError)
+        self.failed_calls = 0
+        self.input_tokens = 0
+        self.output_tokens = 0
+        self.client = genai.Client(
+            vertexai=True,
+            project=os.environ.get("GOOGLE_CLOUD_PROJECT"),
+            location=os.environ.get("GOOGLE_CLOUD_LOCATION", "global"),
+            http_options=types.HttpOptions(
+                api_version="v1",
+                timeout=30_000,
+                retry_options=types.HttpRetryOptions(
+                    attempts=4, initial_delay=1, max_delay=8, exp_base=2, jitter=1,
+                    http_status_codes=[408, 429, 500, 502, 503, 504],
+                ),
+            ),
+        )
+        self.config = types.GenerateContentConfig(
+            max_output_tokens=600,
+            thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW),
+        )
+
+    def answer(self, task, path):
+        with open(path, "rb") as f:
+            image = self.types.Part.from_bytes(data=f.read(), mime_type="image/png")
+        try:
+            reply = self.client.models.generate_content(
+                model=self.model,
+                contents=[image, task["question"] + PROMPT_SUFFIX],
+                config=self.config,
+            )
+        except self.api_errors:
+            self.failed_calls += 1
+            return GEMINI_API_ERROR
+        usage = reply.usage_metadata
+        if usage:
+            self.input_tokens += usage.prompt_token_count or 0
+            self.output_tokens += (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)
+        return (reply.text or "").strip()
+
+
 def build(name, tasks):
     if name == "oracle":
         return Oracle()
@@ -103,6 +158,8 @@ def build(name, tasks):
         return LowVision(int(name[len("lowvision"):]))
     if name.startswith("anthropic:"):
         return AnthropicModel(name.split(":", 1)[1])
+    if name.startswith("gemini:"):
+        return GeminiModel(name.split(":", 1)[1])
     raise SystemExit(f"unknown model '{name}'")
 
 

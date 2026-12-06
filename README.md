@@ -48,6 +48,27 @@ Steps can be run separately: `generate`, `validate`, `evaluate`, `report`.
 
 ### Testing a real vision model
 
+The Gemini adapter requires Python 3.11+, the Google Gen AI SDK, and a
+billing-enabled Google Cloud project with the Vertex AI API enabled.
+On a local machine, authenticate with
+`gcloud auth application-default login`. Cloud Shell supplies application default
+credentials through the signed-in session.
+
+```bash
+pip install -r requirements-gemini.txt
+export GOOGLE_CLOUD_PROJECT=YOUR_PROJECT_ID
+export GOOGLE_CLOUD_LOCATION=global
+python -m vtf evaluate --out out --models oracle,blind,random,lowvision4,lowvision8,gemini:gemini-3.8-flash
+python -m vtf report --out out
+```
+
+In PowerShell, set the variables with
+`$env:GOOGLE_CLOUD_PROJECT = "YOUR_PROJECT_ID"` and
+`$env:GOOGLE_CLOUD_LOCATION = "global"`. Evaluate all desired solvers together
+because each evaluation replaces `out/results.jsonl`.
+
+The Anthropic adapter is also available.
+
 ```
 pip install anthropic
 python -m vtf evaluate --out out --models oracle,blind,random,anthropic:claude-opus-5-5
@@ -58,9 +79,9 @@ Credentials are read by the Anthropic SDK from the environment. To test any
 other model, add a class with `answer(task, image_path) -> str` in
 `vtf/models.py` and register it in `build()`.
 
-**Status:** the Anthropic adapter is written but was not exercised on the build
-machine, which had no API credentials. The shipped report therefore contains
-reference solvers only, and no real-model results.
+**Status:** the shipped report includes a live Vertex AI evaluation of
+`gemini-3.8-flash` on 6 December 2026. Gemini answered 241 of 252 tasks
+correctly with zero failed API calls.
 
 ## Task families
 
@@ -101,5 +122,8 @@ reference solvers only, and no real-model results.
 | Oracle solver (must be 100%) | 252 of 252 |
 | Blind solver, never sees the image | 76 of 252 (30.2%) |
 | Random guess | 49 of 252 (19.4%) |
+| Simulated low vision at 4× down-sampling | 206 of 252 (81.7%) |
+| Simulated low vision at 8× down-sampling | 198 of 252 (78.6%) |
+| Gemini 3.8 Flash on Vertex AI | 241 of 252 (95.6%) |
 
 See `TECHNICAL.md` for the design and its limits.

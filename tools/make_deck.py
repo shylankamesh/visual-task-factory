@@ -142,23 +142,66 @@ d.text((80, 610), "Every number on this slide is produced by `python -m vtf vali
        font=F(24), fill=MUTED)
 
 # 6 findings
-img, d = new("Findings so far, and what is not done", "Model evaluation")
+img, d = new("Findings", "Model evaluation")
 acc = defaultdict(lambda: [0, 0])
 for r in res:
     acc[r["model"]][0] += r["correct"]; acc[r["model"]][1] += 1
 label = {"oracle": "Oracle: reads the key (harness check, must be 100%)",
          "blind": "Blind: never sees the image (most common answer)",
          "random": "Random guess over valid options"}
-rows = [("Reference solver", "Correct", "Share")]
+rows = [("Solver", "Correct", "Share")]
 for m, (g, n) in acc.items():
-    rows.append((label.get(m, f"Simulated low resolution, {m[len('lowvision'):]}x down-sampled (not an AI model)"),
-                 f"{g} of {n}", f"{100 * g / n:.1f}%"))
+    if m.startswith("gemini:"):
+        name = f"{m.split(':', 1)[1]} (real vision model, Vertex AI)"
+    elif m.startswith("anthropic:"):
+        name = f"{m.split(':', 1)[1]} (real vision model, Anthropic API)"
+    elif m.startswith("lowvision"):
+        name = f"Simulated low resolution, {m[len('lowvision'):]}x down-sampled"
+    else:
+        name = label.get(m, m)
+    share = (1000 * g // n) / 10 if m.startswith("gemini:") else 100 * g / n
+    rows.append((name, f"{g} of {n}", f"{share:.1f}%"))
 y = table(d, rows, 80, 190, [960, 260, 220], size=24)
-bullets(d, [
-    "The questions cannot be answered from wording alone: a solver that never looks at the image gets 30%.",
-    "Not done: no real vision model has been run yet. The build machine had no API credentials, so the model adapter is written but untested. Adding a model is one command; the report then shows its accuracy by family and difficulty with a failure gallery.",
-    "Scenes are clean synthetic graphics; results do not transfer directly to photographs or scans.",
-], y=y + 30, size=25)
+findings = []
+family_names = {
+    "bar_chart": "bar charts", "shape_count": "shape counting", "spatial": "spatial relations",
+    "pie_chart": "pie charts", "line_chart": "line charts", "color_grid": "grid lookup",
+    "clock": "analog clocks",
+}
+for m in acc:
+    if not m.startswith("gemini:"):
+        continue
+    family = defaultdict(lambda: [0, 0])
+    level = defaultdict(lambda: [0, 0])
+    hard = defaultdict(lambda: [0, 0])
+    for r in res:
+        if r["model"] != m:
+            continue
+        t = by_id[r["id"]]
+        for counts in (family[t["family"]], level[t["difficulty"]]):
+            counts[0] += r["correct"]
+            counts[1] += 1
+        if t["difficulty"] == 3:
+            hard[t["family"]][0] += r["correct"]
+            hard[t["family"]][1] += 1
+    lowest = min(g / n for g, n in family.values())
+    weak = ", ".join(family_names[k] for k, (g, n) in family.items() if g / n == lowest)
+    g, n = next((g, n) for g, n in family.values() if g / n == lowest)
+    if g < n:
+        findings.append(f"Gemini's lowest family accuracy was {g}/{n} ({weak}).")
+    else:
+        findings.append("Gemini answered every task in every family correctly.")
+    counts = ", ".join(f"{level[i][0]}/{level[i][1]} {name}"
+                       for i, name in enumerate(("easy", "medium", "hard"), start=1))
+    findings.append(f"Gemini by difficulty: {counts}.")
+    perfect = sum(g == n for g, n in hard.values())
+    if perfect:
+        findings.append(f"Gemini solved every hard task in {perfect} of {len(hard)} families. "
+                        "Those families need harder tasks.")
+if "blind" in acc:
+    g, n = acc["blind"]
+    findings.append(f"The blind solver answered {g}/{n} correctly using question kinds alone.")
+bullets(d, findings, y=y + 30, size=25)
 
 # 7 run
 img, d = new("Run it", "Implementation & repeatability")
