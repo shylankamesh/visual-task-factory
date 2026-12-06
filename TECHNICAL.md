@@ -1,0 +1,98 @@
+# Technical explanation
+
+## The problem with visual benchmarks
+
+A visual benchmark is only as good as its answer key. Hand-labelled keys contain
+errors, and model-labelled keys inherit the blind spots of the model that made
+them. This system never asks a model or a person what is in a picture. It draws
+the picture from a description it already holds, so the answer is known before
+the image exists.
+
+## Pipeline
+
+```
+seed ─► scene description ─► answer key (from the description)
+              │
+              ▼
+        rendered image ─► answer recomputed from pixels (independent)
+                                   │
+              keys agree? ── no ──► quarantine.jsonl, regenerate
+                   │ yes
+                   ▼
+           tasks.jsonl + images ─► model under test ─► scorer ─► report
+```
+
+### 1. Generation (`vtf/core.py`)
+
+Each task is built from `Random(f"{seed}|{family}|{difficulty}|{index}|{attempt}")`.
+A generator samples a scene description (bar values, object positions, slice
+shares, clock time), picks a question kind, and computes the answer from the
+description. Scenes are rejection-sampled so that the answer is unambiguous by
+a stated margin: for example, on a hard bar chart the tallest bar beats the
+runner-up by at least 3 units (about 8 pixels).
+
+Difficulty is controlled by explicit dials per family (item count, margin
+between competing answers, removal of labels and gridlines), not by noise, so
+each level has a precise meaning.
+
+### 2. Independent verification (`vtf/verify.py`)
+
+The verifier receives the image, the question parameters and public conventions
+(such as the label alphabet). It never receives the scene description or the
+answer key. It recomputes the answer from pixels alone:
+
+| Family | Pixel method |
+|---|---|
+| Bar chart | Column-wise count of bar-coloured pixels gives each bar's height |
+| Counting, spatial | Connected components; shape from fill ratio of the bounding box (square ≈ 1.0, circle ≈ 0.79, triangle ≈ 0.5) |
+| Pie chart | Pixel area per colour |
+| Line chart | Extreme pixel of the series colour, mapped to the nearest tick |
+| Grid | Components clustered into rows and columns by position |
+| Clock | Direction of the centroid of each hand's pixels |
+
+A task ships only if both answers match. Duplicate images are also rejected.
+The two paths share no code beyond the colour palette, so a bug in either the
+generator, the renderer or the verifier shows up as a disagreement rather than
+as a silently wrong key.
+
+### 3. Evaluation (`vtf/models.py`)
+
+A model is anything with `answer(task, image_path) -> str`. The scorer accepts
+natural phrasing ("There are seven shapes.") and rejects hedged replies
+("red or blue"). It is covered by a self-test.
+
+Reference solvers calibrate the benchmark itself:
+
+- **oracle** must score 100%, proving the harness and scorer are wired correctly.
+- **blind** answers with the most common key per question kind without seeing the image. Its 30% shows the questions cannot be answered from wording alone.
+- **random** gives the chance floor (19%).
+- **lowvisionK** is a simulated resolution stress test, not an AI model.
+
+### 4. Evidence (`python -m vtf validate`)
+
+- **Repeatability**: the dataset is rebuilt from the seed and compared with the files on disk, byte for byte.
+- **Variation**: all images unique; overlap with a different seed is counted.
+- **Dual-path stress test**: 840 fresh tasks, never inspected by a person, pass through both answer paths.
+- **Fault injection**: every key is corrupted and the pixel check must notice.
+- **Scorer self-test**: fixed grading cases.
+
+## Engineering choices
+
+- **Pillow only, no numpy or matplotlib.** Shapes are drawn without anti-aliasing in exact palette colours, and all text is neutral grey, so "is this pixel data?" is an exact test. This is what makes pixel verification reliable.
+- **Two hashes per image.** The PNG hash proves byte-level repeatability on one machine; the raw pixel hash is independent of the PNG encoder.
+- **Self-contained report.** One HTML file with embedded images, no server.
+
+## Limits (stated plainly)
+
+- No real vision model was run for the shipped report, because the build machine had no API credentials. The Anthropic adapter is untested.
+- Byte-identical PNGs are guaranteed for the same Pillow version (recorded in `manifest.json`); a different Pillow version may render text differently.
+- In this run the quarantine caught nothing: 0 disagreements in 1,092 attempts. The mechanism is exercised by fault injection, which corrupts the key rather than the image.
+- The simulated low-resolution solver is a coarse probe. It mainly shows that the grid family depends on 2-pixel cell gaps.
+- Scenes are clean synthetic graphics. Results do not transfer directly to photographs or scanned documents.
+- The clock family has a small state space at the easy level (144 times), so a different seed can repeat an image.
+
+## Extending
+
+Add a family by writing a generator (`gen_*`), a renderer (`render_*`) and a
+pixel verifier (`v_*`), then registering them in `FAMILIES` and `VERIFIERS`.
+The validation suite covers the new family automatically.

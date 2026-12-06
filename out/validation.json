@@ -1,0 +1,38 @@
+{
+ "dual_path_stress": {
+  "agree": 840,
+  "attempts": 840,
+  "disagree": 0,
+  "disagree_by_family": {},
+  "seconds": 32.0
+ },
+ "fault_injection": {
+  "caught": 252,
+  "corrupted_keys": 252
+ },
+ "repeatability": {
+  "identical_pixels": 252,
+  "identical_png_files": 252,
+  "identical_task_records": 252,
+  "tasks": 252
+ },
+ "scorer_selftest": {
+  "cases": 24,
+  "failed": 0,
+  "failures": []
+ },
+ "variation": {
+  "distinct_answers": 82,
+  "question_kinds": 19,
+  "shared_by_family": {
+   "clock": 3
+  },
+  "shared_with_seed_plus_1": 3,
+  "tasks": 252,
+  "unique_images": 252,
+  "yes_no_balance": {
+   "no": 13,
+   "yes": 18
+  }
+ }
+}
